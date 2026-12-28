@@ -7,7 +7,7 @@
 
 A SwiftUI app for managing system-wide CIDR exemptions from local-network privacy restrictions. Requires **macOS Tahoe (26)** and **Xcode 26 or later**, with no external dependencies.
 
-**Latest release:** v<!-- version -->1.0.0<!-- /version --> · [Download](https://github.com/L-K-M/HallPass/releases/latest)
+**Latest release:** v<!-- version -->1.1.0<!-- /version --> · [Download](https://github.com/L-K-M/HallPass/releases/latest)
 
 HallPass manages **system-wide** exemptions that apply to **all apps on this Mac**, in every network using the specified address ranges. It does not manage per-app local-network permissions, firewall rules, or Wi-Fi network names.
 
