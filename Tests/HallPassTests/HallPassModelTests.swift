@@ -203,6 +203,41 @@ struct HallPassModelTests {
         #expect(try Data(contentsOf: url) == original)
     }
 
+    @Test func restartNoticeLastsUntilTheMacStartsAgain() async throws {
+        let directory = try temporaryDirectory()
+        let suite = "HallPassModelTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        func launch(inSession session: String?) throws -> HallPassModel {
+            let model = HallPassModel(backups: BackupStore(root: directory), service: try LoadedPreferences(savesPlans: true),
+                                      defaults: defaults, bootSession: session)
+            model.undoManager.groupsByEvent = false
+            model.restoreSession()
+            return model
+        }
+
+        let model = try launch(inSession: "first")
+        #expect(!model.needsRestart)
+        await model.load()
+        try model.add("10.0.0.0/8", interfaces: [.wifi])
+        await model.save()
+        #expect(model.error == nil)
+        #expect(model.needsRestart)
+
+        #expect(try launch(inSession: "first").needsRestart)
+        #expect(try !launch(inSession: "second").needsRestart)
+        #expect(try !launch(inSession: nil).needsRestart)
+    }
+
+    @Test func thisMacHasABootSession() throws {
+        let session = try #require(HallPassModel.currentBootSession())
+        #expect(UUID(uuidString: session) != nil)
+        #expect(session == HallPassModel.currentBootSession())
+    }
+
     private func files(in directory: URL) throws -> [URL] {
         let enumerator = try #require(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey]))
         return enumerator.allObjects.compactMap { $0 as? URL }.filter {
@@ -225,14 +260,17 @@ struct HallPassModelTests {
 
 private actor LoadedPreferences: PreferencesServicing {
     private let snapshot: PreferencesSnapshot
+    private let savesPlans: Bool
 
-    init() throws {
+    init(savesPlans: Bool = false) throws {
         snapshot = try PreferencesSnapshot(configuration: .example)
+        self.savesPlans = savesPlans
     }
 
     func load() -> PreferencesSnapshot { snapshot }
 
     func save(_ plan: PreferencePlan) throws -> PreferencesSnapshot {
-        throw PreferencesServiceError.commandFailed("Unexpected test write")
+        guard savesPlans else { throw PreferencesServiceError.commandFailed("Unexpected test write") }
+        return try PreferencesSnapshot(configuration: plan.desired)
     }
 }

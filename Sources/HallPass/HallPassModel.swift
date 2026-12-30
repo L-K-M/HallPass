@@ -27,18 +27,18 @@ final class HallPassModel {
     @ObservationIgnored private(set) var undoManager = UndoManager()
     private let service: any PreferencesServicing
     private let backups: BackupStore
+    private let defaults: UserDefaults
+    private let bootSession: String?
     private var restoredSession = false
+    private static let restartKey = "restartRequiredInSession"
 
-    private enum RestartState {
-        static let uptimeKey = "restartRequiredAtUptime"
-        static let bootKey = "restartRequiredBootTime"
-        static let bootTolerance: TimeInterval = 5
-    }
-
-    init(mode: SessionMode = .system, backups: BackupStore = .init(), service: any PreferencesServicing = SystemPreferencesService()) {
+    init(mode: SessionMode = .system, backups: BackupStore = .init(), service: any PreferencesServicing = SystemPreferencesService(),
+         defaults: UserDefaults = .standard, bootSession: String? = HallPassModel.currentBootSession()) {
         self.mode = mode
         self.backups = backups
         self.service = service
+        self.defaults = defaults
+        self.bootSession = bootSession
         if mode == .preview {
             draft = .example
             snapshot = try? PreferencesSnapshot(configuration: draft)
@@ -283,15 +283,20 @@ final class HallPassModel {
     }
 
     private func restoreRestartState() {
-        let savedUptime = UserDefaults.standard.double(forKey: RestartState.uptimeKey)
-        let savedBoot = UserDefaults.standard.double(forKey: RestartState.bootKey)
-        let boot = Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
-        needsRestart = savedUptime > 0 && abs(boot - savedBoot) < RestartState.bootTolerance
+        needsRestart = bootSession != nil && defaults.string(forKey: Self.restartKey) == bootSession
     }
 
     private func markRestartRequired() {
-        let uptime = ProcessInfo.processInfo.systemUptime
-        UserDefaults.standard.set(uptime, forKey: RestartState.uptimeKey)
-        UserDefaults.standard.set(Date().timeIntervalSince1970 - uptime, forKey: RestartState.bootKey)
+        defaults.set(bootSession, forKey: Self.restartKey)
+    }
+
+    /// Changes each time the Mac starts. The uptime can't tell when that was, because
+    /// it leaves out the time asleep.
+    nonisolated static func currentBootSession() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return nil }
+        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 }
