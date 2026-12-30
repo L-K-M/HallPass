@@ -203,6 +203,25 @@ struct HallPassModelTests {
         #expect(try Data(contentsOf: url) == original)
     }
 
+    @Test func conflictAsksForAReloadAndKeepsTheDraft() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = HallPassModel(backups: BackupStore(root: directory), service: try LoadedPreferences(failure: .conflict))
+        model.undoManager.groupsByEvent = false
+        await model.load()
+        try model.add("10.0.0.0/8", interfaces: [.wifi])
+        let draft = model.draft
+        await model.save()
+        #expect(model.error != nil)
+        #expect(model.requiresReload)
+        #expect(!model.canEdit)
+        #expect(!model.needsRestart)
+        #expect(model.draft == draft)
+
+        await model.load()
+        #expect(model.canEdit)
+    }
+
     private func files(in directory: URL) throws -> [URL] {
         let enumerator = try #require(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey]))
         return enumerator.allObjects.compactMap { $0 as? URL }.filter {
@@ -225,14 +244,16 @@ struct HallPassModelTests {
 
 private actor LoadedPreferences: PreferencesServicing {
     private let snapshot: PreferencesSnapshot
+    private let failure: PreferencesServiceError
 
-    init() throws {
+    init(failure: PreferencesServiceError = .commandFailed("Unexpected test write")) throws {
         snapshot = try PreferencesSnapshot(configuration: .example)
+        self.failure = failure
     }
 
     func load() -> PreferencesSnapshot { snapshot }
 
     func save(_ plan: PreferencePlan) throws -> PreferencesSnapshot {
-        throw PreferencesServiceError.commandFailed("Unexpected test write")
+        throw failure
     }
 }
