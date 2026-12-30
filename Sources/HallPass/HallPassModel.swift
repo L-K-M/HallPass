@@ -206,6 +206,9 @@ final class HallPassModel {
         } catch {
             if let serviceError = error as? PreferencesServiceError {
                 switch serviceError {
+                case .conflict:
+                    // The baseline is outdated, so every further attempt would fail too.
+                    requiresReload = true
                 case .rollbackFailed, .verificationFailed:
                     requiresReload = true
                     needsRestart = true
